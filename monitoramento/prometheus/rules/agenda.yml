@@ -1,0 +1,90 @@
+groups:
+  - name: agenda-availability
+    rules:
+      - record: agenda:api_availability:ratio5m
+        expr: |
+          1 - (sum(rate(http_requests_received_total{job="agenda-api",code=~"5.."}[5m]))
+          / clamp_min(sum(rate(http_requests_received_total{job="agenda-api"}[5m])), 0.001))
+      - record: agenda:api_availability:ratio30d
+        expr: |
+          1 - (sum(increase(http_requests_received_total{job="agenda-api",code=~"5.."}[30d]))
+          / clamp_min(sum(increase(http_requests_received_total{job="agenda-api"}[30d])), 1))
+      - record: agenda:api_latency_slo:ratio5m
+        expr: |
+          sum(rate(http_request_duration_seconds_bucket{job="agenda-api",le="0.3"}[5m]))
+          / clamp_min(sum(rate(http_request_duration_seconds_count{job="agenda-api"}[5m])), 0.001)
+      - alert: ApiAvailabilitySLOBurn
+        expr: (1 - agenda:api_availability:ratio5m) > (1 - 0.999) * 14.4
+        for: 5m
+        labels:
+          severity: critical
+          slo: api-availability-99_9
+        annotations:
+          summary: "API consumindo rapidamente o orçamento de erro"
+          description: "A taxa de erros está acima do burn rate 14.4x do SLO de disponibilidade 99,9%. Investigue os erros 5xx e dependências; consulte o painel de SLO."
+      - alert: ApiLatencySLOBurn
+        expr: (1 - agenda:api_latency_slo:ratio5m) > 0.05
+        for: 10m
+        labels:
+          severity: warning
+          slo: api-latency-300ms
+        annotations:
+          summary: "SLO de latência da API degradado"
+          description: "Menos de 95% das requisições estão abaixo de 300 ms. Inspecione a rota e dependências lentas."
+      - alert: ScrapeTargetDown
+        expr: up == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Alvo de métricas indisponível: {{ $labels.job }}"
+          description: "Prometheus não coleta {{ $labels.instance }} há mais de 2 minutos."
+
+      - alert: ApiHighServerErrorRate
+        expr: |
+          sum(rate(http_requests_received_total{job="agenda-api",code=~"5.."}[5m]))
+          / clamp_min(sum(rate(http_requests_received_total{job="agenda-api"}[5m])), 0.001) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Taxa elevada de erros 5xx na API"
+          description: "Mais de 5% das requisições da API falharam com 5xx nos últimos 5 minutos."
+
+      - alert: ApiHighP95Latency
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(http_request_duration_seconds_bucket{job="agenda-api"}[5m]))) > 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Latência p95 elevada na API"
+          description: "A latência p95 da API excede 1 segundo há 10 minutos."
+
+      - alert: HostLowAvailableMemory
+        expr: node_memory_MemAvailable_bytes{job="servidor"} / node_memory_MemTotal_bytes{job="servidor"} < 0.10
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Pouca memória disponível no host"
+          description: "Menos de 10% da memória do host está disponível há 5 minutos."
+
+      - alert: OutboxBacklogHigh
+        expr: agenda_outbox_pending_messages > 100
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Fila Outbox acumulando eventos"
+          description: "Há mais de 100 eventos pendentes no Outbox há pelo menos 10 minutos. Verifique MongoDB e RabbitMQ."
+
+      - alert: OutboxPublishFailures
+        expr: sum(rate(agenda_outbox_publish_attempts_total{result="failure"}[5m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Falhas na publicação do Outbox"
+          description: "O relay registrou falhas de publicação por pelo menos 5 minutos. Consulte os logs da API."

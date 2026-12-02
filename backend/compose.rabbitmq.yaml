@@ -1,0 +1,74 @@
+services:
+  mongodb:
+    image: mongo:7
+    hostname: mongodb
+    restart: unless-stopped
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
+    ports:
+      - "127.0.0.1:27017:27017"
+    volumes:
+      - mongodb_data:/data/db
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --quiet --eval 'try { rs.status().ok } catch (e) { rs.initiate({_id: \"rs0\", members: [{_id: 0, host: \"mongodb:27017\"}]}).ok }'"]
+      interval: 5s
+      timeout: 10s
+      retries: 20
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    hostname: rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:-agenda}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:-agenda-dev-only-change-me}
+    ports:
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+  api:
+    build:
+      context: ./Agenda.Api
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__MongoDb: mongodb://mongodb:27017/?replicaSet=rs0
+      MongoDb__Database: ${MONGODB_DATABASE:-agenda}
+      RabbitMq__Host: rabbitmq
+      RabbitMq__Port: 5672
+      RabbitMq__Username: ${RABBITMQ_DEFAULT_USER:-agenda}
+      RabbitMq__Password: ${RABBITMQ_DEFAULT_PASS:-agenda-dev-only-change-me}
+      RabbitMq__VirtualHost: /
+      RabbitMq__Exchange: ${RABBITMQ_EXCHANGE:-agenda.events}
+      RabbitMq__Queue: ${RABBITMQ_QUEUE:-agenda.events}
+      Auth__Username: ${AUTH_USERNAME:?Set AUTH_USERNAME in the environment}
+      Auth__Password: ${AUTH_PASSWORD:?Set AUTH_PASSWORD in the environment}
+      Auth__SigningKey: ${AUTH_SIGNING_KEY:?Set AUTH_SIGNING_KEY (at least 32 bytes) in the environment}
+      Auth__Issuer: ${AUTH_ISSUER:-Agenda.Api}
+      Auth__Audience: ${AUTH_AUDIENCE:-Agenda.Client}
+      Metrics__BearerToken: ${PROMETHEUS_METRICS_TOKEN:?Defina PROMETHEUS_METRICS_TOKEN para a coleta segura de métricas}
+      Frontend__Origin: ${FRONTEND_ORIGIN:-http://localhost:5173}
+    ports:
+      - "127.0.0.1:8080:8080"
+    networks:
+      - default
+      - monitoring
+volumes:
+  mongodb_data:
+  rabbitmq_data:
+
+networks:
+  monitoring:
+    external: true
+    name: monitoring

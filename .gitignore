@@ -1,0 +1,38 @@
+# Variáveis de ambiente
+.env
+.env.*
+!.env.example
+
+# Dependências Node.js
+node_modules/
+frontend/node_modules/
+backend/node_modules/
+
+# Builds
+dist/
+build/
+
+# Python
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+
+# Logs
+*.log
+logs/
+
+# IDE
+.vscode/
+.idea/
+
+# Sistema operacional
+.DS_Store
+Thumbs.db
+
+# Arquivos temporários
+*.tmp
+*.swp
+
+./frontend/.env.example
+./monitoramento/.env
